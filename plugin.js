@@ -110,9 +110,11 @@ export async function liveChannels({ categoryId, cursor } = {}) {
     items: (data.items || []).map((ch) => ({
       id: String(ch.id),
       title: ch.title || "",
+      kind: "live",
       ref: String(ch.ref),
       number: ch.number || undefined,
       categoryId: ch.categoryId || undefined,
+      ...(ch.logo ? { logo: String(ch.logo), poster: String(ch.poster || ch.logo) } : {}),
     })),
     next: data.next || undefined,
   };
