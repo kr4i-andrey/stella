@@ -1,8 +1,8 @@
 {
   "id": "stella-tv",
   "name": "Stella TV",
-  "version": "0.4.0",
-  "apiVersion": 28,
+  "version": "0.4.1",
+  "apiVersion": 19,
   "entry": "plugin.js",
   "icon": "icon.png",
   "author": "YxhelZvl",
@@ -39,9 +39,7 @@
     "episodes",
     "resolve",
     "channels",
-    "screen",
-    "identity",
-    "vault"
+    "screen"
   ],
   "screen": {
     "label": "Stella TV",
@@ -51,5 +49,8 @@
       "menu"
     ]
   },
-  "description": "Stella TV: películas, series y TV en vivo."
+  "description": "Stella TV: películas, series y TV en vivo.",
+  "secrets": {
+    "pluginSecret": "kino-sealed:v1:BNZiMee51xVmhaAIdSBR87fzA_IcmxOb248yUjXbYFdzi-KGF4T6Qa7fmd5e2uSWxw25kjWibXIUXKBnxZU-IJEwLIw8LS0D0_zflu-IzxQM9SiecJ2OcYZBKrU"
+  }
 }

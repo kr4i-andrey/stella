@@ -10,57 +10,15 @@ const SIGNED = ["M-Ue", "M-Uc", "M-La", "M-Co", "M-Tz", "M-Pa", "M-De", "M-Dn", 
 
 const PLUGIN_SECRET_HEADER = "x-plugin";
 const PLUGIN_UA = "KINO-STELLA";
-const VAULT_STORAGE_KEY = "vault:plugin-secret";
-const VAULT_TTL_MS = 6 * 60 * 60 * 1000;
-let _pluginSecret = null;
+// Secreto sellado en el manifiesto (kino.secret). Kino lo sustituye solo dentro de kino.fetch.
+const PLUGIN_SECRET = (typeof kino !== "undefined" && typeof kino.secret === "function")
+  ? (() => { try { return kino.secret("pluginSecret"); } catch { return null; } })()
+  : null;
 
-function pickSecret(value) {
-  if (typeof value === "string" && value.trim()) return value.trim();
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  for (const k of ["x-plugin", "x_plugin", "secret", "value", "token", "headerValue", "plugin", "pluginSecret"]) {
-    if (typeof value[k] === "string" && value[k].trim()) return value[k].trim();
-  }
-  if (value.headers && typeof value.headers === "object" && !Array.isArray(value.headers)) {
-    for (const k of ["x-plugin", "x_plugin", "X-Plugin"]) {
-      if (typeof value.headers[k] === "string" && value.headers[k].trim()) return value.headers[k].trim();
-    }
-  }
-  return null;
-}
-
-async function getPluginSecret() {
-  if (_pluginSecret) return _pluginSecret;
-  try {
-    const cached = typeof kino !== "undefined" && kino.storage ? kino.storage.get(VAULT_STORAGE_KEY) : null;
-    const v = pickSecret(cached);
-    if (v) { _pluginSecret = v; return v; }
-  } catch {}
-
-  if (typeof kino === "undefined" || !kino.vault || typeof kino.vault.get !== "function") {
-    throw kino.error("unavailable", "Este plugin necesita la bóveda de Kino (actualiza Kino y aprueba la identidad).");
-  }
-
-  let secret;
-  try {
-    secret = await kino.vault.get();
-  } catch (err) {
-    const code = err && (err.code || err.name) || "";
-    if (code === "not_member") throw kino.error("auth_required", "Tu cuenta no tiene acceso a este plugin.");
-    if (code === "not_found") throw kino.error("unavailable", "El secreto del plugin no está configurado en la bóveda.");
-    if (code === "permission_denied") throw kino.error("auth_required", "Falta aprobar la identidad del plugin para usar la bóveda.");
-    throw err;
-  }
-
-  const v = pickSecret(secret);
-  if (!v) throw kino.error("unavailable", "El secreto de la bóveda no tiene el formato esperado.");
-  _pluginSecret = v;
-  try { kino.storage.set(VAULT_STORAGE_KEY, v, { ttlMs: VAULT_TTL_MS }); } catch {}
-  return v;
-}
-
-async function authHeaders(extra) {
-  const secret = await getPluginSecret();
-  return { ...(extra || {}), [PLUGIN_SECRET_HEADER]: secret, "User-Agent": PLUGIN_UA };
+function authHeaders(extra) {
+  const headers = { ...(extra || {}), "User-Agent": PLUGIN_UA };
+  if (PLUGIN_SECRET) headers[PLUGIN_SECRET_HEADER] = PLUGIN_SECRET;
+  return headers;
 }
 
 function baseUrl() {
@@ -68,10 +26,11 @@ function baseUrl() {
 }
 
 async function api(path) {
-  const headers = await authHeaders({ Accept: "application/json" });
+  if (!PLUGIN_SECRET) throw kino.error("unavailable", "Falta el secreto sellado (pluginSecret) en el manifiesto.");
+  const headers = authHeaders({ Accept: "application/json" });
   const res = await kino.fetch(baseUrl() + path, { headers });
   if (!res.ok) {
-    if (res.status === 401) throw kino.error("auth_required", "Secreto del plugin inválido o ausente. Revisa la bóveda.");
+    if (res.status === 401) throw kino.error("auth_required", "No autorizado.");
     throw kino.error("unavailable", "El servidor Stella respondio " + res.status);
   }
   const body = await res.json();
@@ -184,9 +143,8 @@ export async function resolve(ref) {
   const code = cut >= 0 ? text.slice(cut + 1) : text;
   const data = await api("/api/resolve?code=" + encodeURIComponent(code) + "&kind=" + encodeURIComponent(kind));
   const url = data.playlist ? baseUrl() + data.playlist : data.url;
-  const pluginSecret = await getPluginSecret();
-  // Conserva el User-Agent original de media (lo necesita el CDN); el secreto protege la playlist.
-  const headers = { ...(data.headers || {}), [PLUGIN_SECRET_HEADER]: pluginSecret };
+  // El secreto protege las llamadas API (kino.fetch). La playlist va protegida por token en la URL.
+  const headers = { ...(data.headers || {}) };
   const stream = {
     url,
     mime: "application/vnd.apple.mpegurl",
@@ -200,14 +158,10 @@ export async function resolve(ref) {
 
 // Kino llama sign() antes de cada peticion (playlist y segmentos). El servidor
 // ya entrega los segmentos con su query firmada; solo hay que repetir las
-// cabeceras del reproductor (User-Agent) y el secreto del plugin en cada peticion.
+// cabeceras del reproductor (User-Agent) en cada peticion.
 export async function sign({ context }) {
   const ctx = JSON.parse(context || "{}");
-  const headers = { ...(ctx.headers || {}) };
-  if (!headers[PLUGIN_SECRET_HEADER]) {
-    try { headers[PLUGIN_SECRET_HEADER] = await getPluginSecret(); } catch {}
-  }
-  return { headers };
+  return { headers: ctx.headers || {} };
 }
 
 // ---------------------------------------------------------------------------
